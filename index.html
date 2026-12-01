@@ -1,0 +1,407 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="クルマどこ">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#1748b8">
+<title>クルマどこ</title>
+<link rel="apple-touch-icon" id="touchIcon">
+<link rel="icon" id="favIcon">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Noto+Sans+JP:wght@400;500;700&display=swap">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+/* 駐車場の案内標識（青地に白のP）がモチーフ。1画面1操作、親指で届く大きなボタン */
+:root{
+  --sign:#1748b8; --sign-ink:#ffffff; --bg:#eef1f6; --card:#ffffff; --fg:#141a26; --muted:#5b6478;
+  --line:#d6dce8; --warn:#c2410c; --ok:#15803d; --stripe:#f5c518;
+  --display:"Barlow Condensed","Noto Sans JP",system-ui,sans-serif;
+  --body:"Noto Sans JP",system-ui,-apple-system,sans-serif;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){:root{
+  --sign:#2f62d9; --bg:#0d1119; --card:#171d2a; --fg:#e8ecf4; --muted:#97a1b6; --line:#2a3245; --warn:#fb923c; --ok:#4ade80; color-scheme:dark}}
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%}
+body{background:var(--bg);color:var(--fg);font:15px/1.6 var(--body);-webkit-tap-highlight-color:transparent;
+  padding:env(safe-area-inset-top,0) max(16px,env(safe-area-inset-right,0px)) calc(24px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px))}
+.wrap{max-width:520px;margin:0 auto;display:flex;flex-direction:column;gap:16px;padding-top:16px}
+header{display:flex;align-items:center;gap:10px}
+.plogo{width:36px;height:36px;border-radius:8px;background:var(--sign);color:var(--sign-ink);display:grid;place-items:center;font:700 26px/1 var(--display)}
+header h1{font:700 22px/1 var(--display);letter-spacing:.04em;margin:0}
+header .sub{margin-left:auto;color:var(--muted);font-size:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px}
+button{font:inherit;color:inherit;cursor:pointer;border:0;background:none}
+button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid var(--stripe);outline-offset:2px}
+.big{width:100%;min-height:170px;border-radius:20px;background:var(--sign);color:var(--sign-ink);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;
+  box-shadow:0 6px 0 color-mix(in srgb,var(--sign) 60%,#000);transition:transform .08s}
+.big:active{transform:translateY(4px);box-shadow:0 2px 0 color-mix(in srgb,var(--sign) 60%,#000)}
+.big .p{font:700 72px/1 var(--display)}
+.big .l{font-weight:700;font-size:20px}
+.big .s{opacity:.8;font-size:13px}
+.btn{min-height:52px;border-radius:12px;padding:0 16px;font-weight:700;display:flex;align-items:center;justify-content:center;gap:8px;border:1px solid var(--line);background:var(--card)}
+.btn.primary{background:var(--sign);color:var(--sign-ink);border-color:var(--sign)}
+.btn.danger{color:var(--warn)}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.label{font-size:12px;color:var(--muted);letter-spacing:.06em}
+.stat{font:700 40px/1.05 var(--display);font-variant-numeric:tabular-nums}
+.stat small{font-size:18px;margin-left:2px}
+.meta{display:flex;flex-wrap:wrap;gap:6px 14px;color:var(--muted);font-size:13px}
+.fields{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.fields .full{grid-column:1/-1}
+input,textarea{width:100%;font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+textarea{min-height:64px;resize:vertical}
+.tag{display:inline-flex;align-items:center;gap:6px;font-weight:700;background:var(--stripe);color:#141a26;border-radius:6px;padding:2px 8px;font-size:12px}
+.spotline{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
+.spotline .floor{font:700 44px/1 var(--display);color:var(--sign)}
+.spotline .spot{font:700 26px/1 var(--display)}
+.photo{width:100%;border-radius:10px;display:block;max-height:280px;object-fit:cover}
+.photoBtn{border:2px dashed var(--line);border-radius:10px;min-height:72px;width:100%;color:var(--muted);font-weight:700}
+#map{height:220px;border-radius:12px;overflow:hidden;border:1px solid var(--line);background:var(--bg)}
+.compass{position:relative;width:min(72vw,260px);aspect-ratio:1;max-width:100%;margin:4px auto;border-radius:50%;
+  background:radial-gradient(circle,var(--card) 60%,var(--bg) 61%);border:2px solid var(--line)}
+.compass svg{position:absolute;inset:0;width:100%;height:100%;transition:transform .25s ease-out}
+.compass .n{position:absolute;top:6px;left:50%;transform:translateX(-50%);font:700 14px var(--display);color:var(--warn)}
+.center{text-align:center}
+.dist{font:700 64px/1 var(--display);font-variant-numeric:tabular-nums}
+.dist small{font-size:24px}
+.hint{color:var(--muted);font-size:13px}
+.near{color:var(--ok);font-weight:700}
+.hist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+.hist li{display:flex;gap:10px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
+.hist li:first-child{border-top:0}
+.hist .when{font-variant-numeric:tabular-nums;font-weight:500}
+.hist .what{color:var(--muted);font-size:13px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hist a{margin-left:auto;color:var(--sign);font-weight:700;font-size:13px;white-space:nowrap}
+.timer.over{color:var(--warn)}
+.toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--fg);color:var(--bg);padding:10px 16px;border-radius:999px;font-weight:700;font-size:14px;z-index:2000;max-width:calc(100% - 32px)}
+.confirm{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.links{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.links a{text-decoration:none;color:inherit}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header><div class="plogo" aria-hidden="true">P</div><h1>クルマどこ</h1><span class="sub" id="clock"></span></header>
+
+  <!-- 未駐車 -->
+  <section id="vIdle" hidden>
+    <button class="big" id="parkBtn">
+      <span class="p">P</span><span class="l">ここに停めた</span><span class="s">タップで現在地と時刻を記録</span>
+    </button>
+  </section>
+
+  <!-- 駐車中 -->
+  <section id="vParked" hidden style="display:flex;flex-direction:column;gap:16px">
+    <div class="card" style="display:flex;flex-direction:column;gap:12px">
+      <div style="display:flex;align-items:center;gap:8px"><span class="tag">駐車中</span><span class="hint" id="parkedAt"></span></div>
+      <div class="spotline" id="spotline"></div>
+      <div class="row">
+        <div><div class="label">経過時間</div><div class="stat" id="elapsed">0<small>分</small></div></div>
+        <div><div class="label">期限まで</div><div class="stat timer" id="remain">—</div></div>
+      </div>
+      <div class="meta" id="gpsMeta"></div>
+    </div>
+    <button class="btn primary" id="findBtn" style="min-height:64px;font-size:18px">車を探す</button>
+
+    <div class="card" style="display:flex;flex-direction:column;gap:12px">
+      <div class="label">場所のメモ（立体駐車場ではGPSが弱いので階と番号が頼り）</div>
+      <div class="fields">
+        <label><span class="label">階・エリア</span><input id="fFloor" placeholder="B2 / 屋上 / 青エリア" autocomplete="off"></label>
+        <label><span class="label">柱・区画番号</span><input id="fSpot" placeholder="C-14" autocomplete="off"></label>
+        <label><span class="label">駐車期限</span><input id="fMeter" type="time"></label>
+        <label><span class="label">料金メモ</span><input id="fFee" placeholder="30分 200円" autocomplete="off"></label>
+        <label class="full"><span class="label">その他</span><textarea id="fNote" placeholder="エレベーターA寄り、東口から入場"></textarea></label>
+      </div>
+      <input type="file" id="fPhoto" accept="image/*" capture="environment" hidden>
+      <div id="photoBox"></div>
+      <button class="btn" id="reGps">現在地で位置を取り直す</button>
+    </div>
+
+    <div class="confirm" id="leaveBox">
+      <button class="btn danger" id="leaveBtn" style="flex:1">出庫した（記録を履歴へ）</button>
+    </div>
+  </section>
+
+  <!-- 案内 -->
+  <section id="vFind" hidden style="display:flex;flex-direction:column;gap:16px">
+    <div class="card center" style="display:flex;flex-direction:column;gap:6px">
+      <div class="spotline" id="spotline2" style="justify-content:center"></div>
+      <div class="compass" id="compass" role="img" aria-label="車の方向">
+        <span class="n" id="northMark">N</span>
+        <svg viewBox="0 0 100 100" id="arrow"><path d="M50 10 L68 62 L50 52 L32 62 Z" fill="var(--sign)"/><circle cx="50" cy="50" r="3" fill="var(--fg)"/></svg>
+      </div>
+      <div class="dist" id="dist">—</div>
+      <div id="dirText" class="hint">現在地を取得中…</div>
+      <button class="btn" id="compassBtn" hidden>コンパスを有効にする</button>
+    </div>
+    <div id="map"></div>
+    <div class="links">
+      <a class="btn" id="gmLink" target="_blank" rel="noopener">Googleマップで徒歩</a>
+      <a class="btn" id="amLink" target="_blank" rel="noopener">Appleマップで徒歩</a>
+    </div>
+    <div id="findPhoto"></div>
+    <button class="btn" id="backBtn">戻る</button>
+  </section>
+
+  <section class="card" id="histCard" hidden>
+    <div class="label" style="margin-bottom:4px">最近の駐車</div>
+    <ul class="hist" id="hist"></ul>
+  </section>
+  <p class="hint center" id="secureNote" hidden>位置情報は https で開いたときだけ使えます。</p>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+(() => {
+const KEY = 'kurumadoko.v1';
+const $ = id => document.getElementById(id);
+let S = load();
+let tick, watchId, heading = null, me = null, map, carMk, meMk, wakeLock;
+
+function load(){ try{ return JSON.parse(localStorage.getItem(KEY)) || {cur:null,hist:[]} }catch{ return {cur:null,hist:[]} } }
+function save(){
+  try{ localStorage.setItem(KEY, JSON.stringify(S)); }
+  catch{ // 容量オーバー: 履歴の写真から削る
+    S.hist.forEach(h => delete h.photo);
+    try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch{ toast('保存できませんでした（写真が大きすぎます）'); }
+  }
+}
+function toast(msg){ const t=document.createElement('div'); t.className='toast'; t.textContent=msg; document.body.appendChild(t); setTimeout(()=>t.remove(),2600); }
+const pad = n => String(n).padStart(2,'0');
+const hm = d => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+const md = d => `${d.getMonth()+1}/${d.getDate()}`;
+const wd = d => '日月火水木金土'[d.getDay()];
+
+/* ---------- 位置 ---------- */
+function bestFix(ms=6000){
+  // 数秒間測位して最も精度の良い値を採用（降車直後は誤差が大きいため）
+  return new Promise((res, rej) => {
+    if(!('geolocation' in navigator)) return rej(new Error('この端末は位置情報に対応していません'));
+    let best=null;
+    const id = navigator.geolocation.watchPosition(p => {
+      if(!best || p.coords.accuracy < best.coords.accuracy) best = p;
+      if(best.coords.accuracy <= 10) done();
+    }, e => { if(!best){ navigator.geolocation.clearWatch(id); rej(e);} }, {enableHighAccuracy:true, maximumAge:0, timeout:ms+4000});
+    const timer = setTimeout(done, ms);
+    function done(){ clearTimeout(timer); navigator.geolocation.clearWatch(id); best ? res(best) : rej(new Error('位置を取得できませんでした')); }
+  });
+}
+function geoErr(e){
+  if(e && e.code===1) return '位置情報が許可されていません。ブラウザの設定で許可してください';
+  if(e && e.code===3) return '測位がタイムアウトしました。屋外で再試行してください';
+  return (e && e.message) || '位置を取得できませんでした';
+}
+function distM(a,b){
+  const R=6371000, r=x=>x*Math.PI/180;
+  const dLat=r(b.lat-a.lat), dLng=r(b.lng-a.lng);
+  const h=Math.sin(dLat/2)**2+Math.cos(r(a.lat))*Math.cos(r(b.lat))*Math.sin(dLng/2)**2;
+  return 2*R*Math.asin(Math.sqrt(h));
+}
+function bearing(a,b){
+  const r=x=>x*Math.PI/180, y=Math.sin(r(b.lng-a.lng))*Math.cos(r(b.lat));
+  const x=Math.cos(r(a.lat))*Math.sin(r(b.lat))-Math.sin(r(a.lat))*Math.cos(r(b.lat))*Math.cos(r(b.lng-a.lng));
+  return (Math.atan2(y,x)*180/Math.PI+360)%360;
+}
+const dir8 = b => ['北','北東','東','南東','南','南西','西','北西'][Math.round(b/45)%8];
+
+/* ---------- 操作 ---------- */
+$('parkBtn').onclick = async () => {
+  const b=$('parkBtn'); b.disabled=true; b.querySelector('.l').textContent='測位中…';
+  const now = Date.now();
+  let fix=null, err=null;
+  try{ fix = await bestFix(); }catch(e){ err=e; }
+  S.cur = { t: now, lat: fix?.coords.latitude ?? null, lng: fix?.coords.longitude ?? null, acc: fix ? Math.round(fix.coords.accuracy) : null,
+            floor:'', spot:'', meter:'', fee:'', note:'', photo:null };
+  save();
+  b.disabled=false; b.querySelector('.l').textContent='ここに停めた';
+  if(navigator.vibrate) navigator.vibrate(60);
+  toast(fix ? `記録しました（誤差 約${Math.round(fix.coords.accuracy)}m）` : `時刻だけ記録しました：${geoErr(err)}`);
+  render();
+};
+$('reGps').onclick = async () => {
+  $('reGps').disabled=true; $('reGps').textContent='測位中…';
+  try{ const f=await bestFix(); Object.assign(S.cur,{lat:f.coords.latitude,lng:f.coords.longitude,acc:Math.round(f.coords.accuracy)}); save(); toast('位置を更新しました'); }
+  catch(e){ toast(geoErr(e)); }
+  $('reGps').disabled=false; $('reGps').textContent='現在地で位置を取り直す'; render();
+};
+[['fFloor','floor'],['fSpot','spot'],['fMeter','meter'],['fFee','fee'],['fNote','note']].forEach(([id,k]) => {
+  $(id).addEventListener('input', e => { if(!S.cur) return; S.cur[k]=e.target.value; save(); renderSpot(); updateTimes(); });
+});
+$('fPhoto').onchange = async e => {
+  const file=e.target.files[0]; if(!file) return;
+  try{ S.cur.photo = await shrink(file, 900, .72); save(); renderPhoto(); }catch{ toast('写真を読み込めませんでした'); }
+  e.target.value='';
+};
+function shrink(file, max, q){
+  return new Promise((res,rej)=>{
+    const img=new Image(), url=URL.createObjectURL(file);
+    img.onload=()=>{ const s=Math.min(1,max/Math.max(img.width,img.height)); const c=document.createElement('canvas');
+      c.width=Math.round(img.width*s); c.height=Math.round(img.height*s); c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+      URL.revokeObjectURL(url); res(c.toDataURL('image/jpeg',q)); };
+    img.onerror=()=>{URL.revokeObjectURL(url);rej()}; img.src=url;
+  });
+}
+function askLeave(){
+  const box=$('leaveBox'); box.innerHTML='';
+  const msg=document.createElement('span'); msg.textContent='出庫して記録を終了しますか？'; msg.style.flexBasis='100%';
+  const yes=Object.assign(document.createElement('button'),{className:'btn danger',textContent:'出庫した'}); yes.style.flex='1';
+  const no=Object.assign(document.createElement('button'),{className:'btn',textContent:'やめる'}); no.style.flex='1';
+  yes.onclick=()=>{ S.cur.out=Date.now(); S.hist.unshift(S.cur); S.hist=S.hist.slice(0,20); S.cur=null; save(); resetLeave(); render(); toast('お疲れさまでした'); };
+  no.onclick=resetLeave; box.append(msg,yes,no);
+}
+function resetLeave(){ const box=$('leaveBox'); box.innerHTML=''; const b=Object.assign(document.createElement('button'),{className:'btn danger',id:'leaveBtn',textContent:'出庫した（記録を履歴へ）'}); b.style.flex='1'; b.onclick=askLeave; box.append(b); }
+$('leaveBtn').onclick = askLeave;
+$('findBtn').onclick = () => { location.hash='find'; };
+$('backBtn').onclick = () => { history.length>1 ? history.back() : (location.hash=''); };
+window.addEventListener('hashchange', render);
+
+/* ---------- 描画 ---------- */
+function renderSpot(){
+  const c=S.cur; if(!c) return;
+  for(const id of ['spotline','spotline2']){
+    const el=$(id); el.textContent='';
+    if(c.floor){ const f=document.createElement('span'); f.className='floor'; f.textContent=c.floor; el.append(f); }
+    if(c.spot){ const s=document.createElement('span'); s.className='spot'; s.textContent=c.spot; el.append(s); }
+    if(!c.floor && !c.spot && id==='spotline'){ const h=document.createElement('span'); h.className='hint'; h.textContent='階や区画番号を下に入力しておくと安心です'; el.append(h); }
+  }
+}
+function renderPhoto(){
+  const c=S.cur, box=$('photoBox'); box.textContent='';
+  if(c.photo){
+    const img=new Image(); img.src=c.photo; img.className='photo'; img.alt='駐車位置の写真';
+    const row=document.createElement('div'); row.className='row'; row.style.marginTop='8px';
+    const re=Object.assign(document.createElement('button'),{className:'btn',textContent:'撮り直す'}); re.onclick=()=>$('fPhoto').click();
+    const del=Object.assign(document.createElement('button'),{className:'btn danger',textContent:'写真を削除'}); del.onclick=()=>{c.photo=null;save();renderPhoto();};
+    row.append(re,del); box.append(img,row);
+  } else {
+    const b=Object.assign(document.createElement('button'),{className:'photoBtn',textContent:'＋ 柱の番号や目印を撮影'}); b.onclick=()=>$('fPhoto').click(); box.append(b);
+  }
+  const fp=$('findPhoto'); fp.textContent='';
+  if(c.photo){ const i=new Image(); i.src=c.photo; i.className='photo'; i.alt='駐車位置の写真'; fp.append(i); }
+}
+function updateTimes(){
+  $('clock').textContent = hm(new Date());
+  const c=S.cur; if(!c) return;
+  const min=Math.floor((Date.now()-c.t)/60000);
+  $('elapsed').innerHTML = min>=60 ? `${Math.floor(min/60)}<small>時間</small>${min%60}<small>分</small>` : `${min}<small>分</small>`;
+  const r=$('remain');
+  if(c.meter){
+    const [H,M]=c.meter.split(':').map(Number); const end=new Date(c.t); end.setHours(H,M,0,0);
+    if(end < c.t) end.setDate(end.getDate()+1);
+    const left=Math.round((end-Date.now())/60000);
+    r.classList.toggle('over', left<=10);
+    r.innerHTML = left>=0 ? (left>=60?`${Math.floor(left/60)}<small>時間</small>${left%60}<small>分</small>`:`${left}<small>分</small>`) : `超過<small>${-left}分</small>`;
+    if(left===10 && !c._warned){ c._warned=true; if(navigator.vibrate) navigator.vibrate([200,100,200]); toast('駐車期限まであと10分です'); }
+  } else { r.classList.remove('over'); r.textContent='—'; }
+}
+function render(){
+  const c=S.cur, find = location.hash==='#find' && c;
+  $('vIdle').hidden = !!c; $('vParked').hidden = !c || find; $('vFind').hidden = !find;
+  $('vParked').style.display = (!c||find)?'none':'flex'; $('vFind').style.display = find?'flex':'none';
+  $('histCard').hidden = find || !S.hist.length;
+  if(c){
+    const d=new Date(c.t);
+    $('parkedAt').textContent = `${md(d)}(${wd(d)}) ${hm(d)} に駐車`;
+    $('gpsMeta').textContent = c.lat!=null ? `GPS記録済み・誤差 約${c.acc}m` : 'GPS未記録（「位置を取り直す」を試してください）';
+    $('fFloor').value=c.floor; $('fSpot').value=c.spot; $('fMeter').value=c.meter; $('fFee').value=c.fee; $('fNote').value=c.note;
+    renderSpot(); renderPhoto(); updateTimes();
+  }
+  renderHist();
+  find ? startFind() : stopFind();
+}
+function renderHist(){
+  const ul=$('hist'); ul.textContent='';
+  S.hist.forEach(h=>{
+    const d=new Date(h.t), li=document.createElement('li');
+    const w=document.createElement('span'); w.className='when'; w.textContent=`${md(d)} ${hm(d)}`;
+    const t=document.createElement('span'); t.className='what'; t.textContent=[h.floor,h.spot,h.note].filter(Boolean).join(' ・ ')||'メモなし';
+    li.append(w,t);
+    if(h.lat!=null){ const a=document.createElement('a'); a.href=gmaps(h,false); a.target='_blank'; a.rel='noopener'; a.textContent='地図'; li.append(a); }
+    ul.append(li);
+  });
+}
+const gmaps=(c,walk=true)=> walk ? `https://www.google.com/maps/dir/?api=1&destination=${c.lat},${c.lng}&travelmode=walking`
+                                  : `https://www.google.com/maps/search/?api=1&query=${c.lat},${c.lng}`;
+
+/* ---------- 案内モード ---------- */
+function startFind(){
+  const c=S.cur;
+  if(c.lat==null){ $('dist').textContent='—'; $('dirText').textContent='GPSが記録されていません。階・区画メモと写真を頼りにしてください'; $('map').hidden=true; return; }
+  $('map').hidden=false;
+  $('gmLink').href=gmaps(c); $('amLink').href=`https://maps.apple.com/?daddr=${c.lat},${c.lng}&dirflg=w`;
+  initMap();
+  if(watchId==null && 'geolocation' in navigator){
+    watchId = navigator.geolocation.watchPosition(p=>{ me={lat:p.coords.latitude,lng:p.coords.longitude,acc:p.coords.accuracy}; updateFind(); },
+      e=>{ $('dirText').textContent=geoErr(e); }, {enableHighAccuracy:true,maximumAge:2000});
+  }
+  startCompass();
+  try{ navigator.wakeLock?.request('screen').then(l=>wakeLock=l).catch(()=>{}); }catch{}
+}
+function stopFind(){
+  if(watchId!=null){ navigator.geolocation.clearWatch(watchId); watchId=null; }
+  try{ wakeLock?.release(); }catch{} wakeLock=null;
+}
+function updateFind(){
+  const c=S.cur; if(!c||!me||c.lat==null) return;
+  const d=distM(me,c), b=bearing(me,c);
+  $('dist').innerHTML = d>=1000 ? `${(d/1000).toFixed(2)}<small>km</small>` : `${Math.round(d)}<small>m</small>`;
+  const dt=$('dirText'); dt.className='hint';
+  if(d < Math.max(15, me.acc)){ dt.className='near'; dt.textContent = c.floor||c.spot ? `すぐ近くです。${[c.floor,c.spot].filter(Boolean).join(' ')} を探してください` : 'すぐ近くです（GPS誤差の範囲内）'; }
+  else dt.textContent = `${dir8(b)}の方向 ・ 現在地の誤差 約${Math.round(me.acc)}m` + (heading==null?'（矢印は北が上）':'');
+  const rot = heading==null ? b : b-heading;
+  $('arrow').style.transform=`rotate(${rot}deg)`;
+  $('northMark').style.transform=`translateX(-50%)`;
+  $('compass').style.transform = '';
+  if(map){ meMk ? meMk.setLatLng([me.lat,me.lng]) : (meMk=L.circleMarker([me.lat,me.lng],{radius:7,color:'#fff',weight:2,fillColor:'#16a34a',fillOpacity:1}).addTo(map));
+    if(!map._fitted){ map.fitBounds(L.latLngBounds([[me.lat,me.lng],[c.lat,c.lng]]).pad(.3),{maxZoom:19}); map._fitted=true; } }
+}
+function initMap(){
+  if(!window.L){ $('map').hidden=true; return; }
+  const c=S.cur;
+  if(!map){
+    map=L.map('map',{zoomControl:false,attributionControl:true}).setView([c.lat,c.lng],18);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map);
+  }
+  const icon=L.divIcon({className:'',html:'<div style="width:30px;height:30px;border-radius:7px;background:#1748b8;color:#fff;display:grid;place-items:center;font:700 20px/1 sans-serif;border:2px solid #fff;box-shadow:0 1px 4px #0006">P</div>',iconSize:[30,30],iconAnchor:[15,15]});
+  carMk ? carMk.setLatLng([c.lat,c.lng]) : (carMk=L.marker([c.lat,c.lng],{icon}).addTo(map));
+  map._fitted=false; setTimeout(()=>map.invalidateSize(),50);
+}
+let compassOn=false;
+function onOrient(e){
+  let h=null;
+  if(typeof e.webkitCompassHeading==='number') h=e.webkitCompassHeading;
+  else if(e.absolute && e.alpha!=null) h=(360-e.alpha)%360;
+  if(h==null) return;
+  const so=(screen.orientation&&screen.orientation.angle)||0;
+  heading=(h+so)%360; updateFind();
+}
+function startCompass(){
+  if(compassOn) return;
+  const DOE=window.DeviceOrientationEvent;
+  if(DOE && typeof DOE.requestPermission==='function'){ // iOS は操作起点で許可が必要
+    const b=$('compassBtn'); b.hidden=false;
+    b.onclick=()=>DOE.requestPermission().then(s=>{ if(s==='granted'){ window.addEventListener('deviceorientation',onOrient); compassOn=true; b.hidden=true; } else toast('コンパスが許可されませんでした'); }).catch(()=>toast('コンパスを使えません'));
+  } else {
+    window.addEventListener('deviceorientationabsolute',onOrient); window.addEventListener('deviceorientation',onOrient); compassOn=true;
+  }
+}
+
+/* ---------- 起動 ---------- */
+if(!window.isSecureContext && location.protocol!=='file:') $('secureNote').hidden=false;
+// ホーム画面用アイコン（青地に白のP）を生成
+try{ const cv=document.createElement('canvas'); cv.width=cv.height=180; const g=cv.getContext('2d');
+  g.fillStyle='#1748b8'; g.fillRect(0,0,180,180); g.fillStyle='#fff'; g.font='bold 130px "Barlow Condensed",Arial,sans-serif'; g.textAlign='center'; g.textBaseline='middle'; g.fillText('P',90,98);
+  const u=cv.toDataURL('image/png'); $('touchIcon').href=u; $('favIcon').href=u; }catch{}
+document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible'){ updateTimes(); if(location.hash==='#find'&&S.cur) startFind(); } });
+render();
+tick=setInterval(updateTimes, 15000);
+})();
+</script>
+</body>
+</html>
