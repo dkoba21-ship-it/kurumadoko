@@ -67,6 +67,8 @@ textarea{min-height:64px;resize:vertical}
 .spotline .b{font:700 24px/1.1 var(--display);overflow-wrap:anywhere}
 .photo{width:100%;border-radius:10px;display:block;max-height:280px;object-fit:cover}
 .photoBtn{border:2px dashed var(--line);border-radius:10px;min-height:72px;width:100%;color:var(--muted);font-weight:700}
+.mapbox{height:220px;border-radius:12px;overflow:hidden;border:1px solid var(--line);background:var(--bg)}
+.mapbox.small{height:180px}
 #map{height:220px;border-radius:12px;overflow:hidden;border:1px solid var(--line);background:var(--bg)}
 .compass{position:relative;width:min(72vw,260px);aspect-ratio:1;max-width:100%;margin:4px auto;border-radius:50%;
   background:radial-gradient(circle,var(--card) 60%,var(--bg) 61%);border:2px solid var(--line)}
@@ -108,6 +110,7 @@ textarea{min-height:64px;resize:vertical}
     <div id="activeBox" hidden style="display:flex;flex-direction:column;gap:10px">
       <p class="h2">いま置いている物</p>
       <div class="items" id="items"></div>
+      <div id="homeMap" class="mapbox" hidden aria-label="置いている物の地図"></div>
     </div>
     <p class="h2">何を置いた？ タップで記録</p>
     <button class="big" data-cat="car">
@@ -129,6 +132,7 @@ textarea{min-height:64px;resize:vertical}
         <div id="dRemainBox"><div class="label">期限まで</div><div class="stat timer" id="dRemain">—</div></div>
       </div>
       <div class="hint" id="dGps"></div>
+      <div id="itemMap" class="mapbox small" hidden aria-label="置いた場所の地図"></div>
     </div>
     <button class="btn primary" id="findBtn" style="min-height:64px;font-size:18px">ここへ案内</button>
 
@@ -289,6 +293,7 @@ function renderHome(){
       el('span',{className:'go',textContent:'開く ›'}));
     b.onclick=()=>location.hash='item-'+it.id; box.append(b);
   });
+  showMap('homeMap',S.items,it=>location.hash='item-'+it.id);
   const ul=$('hist'); ul.textContent='';
   $('histCard').hidden=!S.hist.length;
   S.hist.forEach(h=>{
@@ -298,6 +303,29 @@ function renderHome(){
     if(h.lat!=null) li.append(el('a',{href:gmaps(h,false),target:'_blank',rel:'noopener',textContent:'地図'}));
     ul.append(li);
   });
+}
+
+/* ---------- 地図（ホームの一覧・詳細） ---------- */
+const maps={};
+const TILE='https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
+function markIcon(m){ return L.divIcon({className:'',html:`<div style="width:30px;height:30px;border-radius:7px;background:#1748b8;color:#fff;display:grid;place-items:center;font:700 17px/1 sans-serif;border:2px solid #fff;box-shadow:0 1px 4px #0006">${m}</div>`,iconSize:[30,30],iconAnchor:[15,15]}); }
+function showMap(divId,items,onTap){
+  const box=$(divId), pts=items.filter(i=>i.lat!=null);
+  if(!window.L||!pts.length){ box.hidden=true; return; }
+  box.hidden=false;
+  let m=maps[divId];
+  if(!m){ m=maps[divId]={map:L.map(divId,{zoomControl:false}).setView([pts[0].lat,pts[0].lng],17),layer:null};
+          L.tileLayer(TILE,{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(m.map); }
+  if(m.layer) m.layer.remove();
+  m.layer=L.layerGroup(pts.map(it=>{
+    const c=cat(it), mk=L.marker([it.lat,it.lng],{icon:markIcon(c.mark)});
+    mk.bindTooltip(el('span',{textContent:[c.name,it.f1].filter(Boolean).join(' ')}),{direction:'top',offset:[0,-14],permanent:pts.length>1});
+    if(onTap) mk.on('click',()=>onTap(it));
+    return mk;
+  })).addTo(m.map);
+  setTimeout(()=>{ m.map.invalidateSize();
+    pts.length===1 ? m.map.setView([pts[0].lat,pts[0].lng],17)
+                   : m.map.fitBounds(L.latLngBounds(pts.map(p=>[p.lat,p.lng])).pad(.3),{maxZoom:18}); },50);
 }
 
 /* ---------- 詳細 ---------- */
@@ -323,6 +351,7 @@ function renderItem(it){
   $('findBtn').hidden=!hasPos;
   $('reGps').textContent = hasPos ? '現在地で位置を取り直す' : '現在地の位置も記録する';
   renderPhoto(it); resetDone(it); updateTimes();
+  showMap('itemMap',[it]);
 }
 function renderPhoto(it){
   const box=$('photoBox'); box.textContent='';
@@ -452,11 +481,9 @@ function initMap(it){
   if(!window.L){ $('map').hidden=true; return; }
   if(!map){
     map=L.map('map',{zoomControl:false}).setView([it.lat,it.lng],18);
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map);
+    L.tileLayer(TILE,{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map);
   }
-  const m=cat(it).mark;
-  const icon=L.divIcon({className:'',html:`<div style="width:30px;height:30px;border-radius:7px;background:#1748b8;color:#fff;display:grid;place-items:center;font:700 17px/1 sans-serif;border:2px solid #fff;box-shadow:0 1px 4px #0006">${m}</div>`,iconSize:[30,30],iconAnchor:[15,15]});
-  if(carMk) carMk.remove(); carMk=L.marker([it.lat,it.lng],{icon}).addTo(map);
+  if(carMk) carMk.remove(); carMk=L.marker([it.lat,it.lng],{icon:markIcon(cat(it).mark)}).addTo(map);
   if(meMk){ meMk.remove(); meMk=null; }
   map.setView([it.lat,it.lng],18); map._fitted=false; setTimeout(()=>map.invalidateSize(),50);
 }
