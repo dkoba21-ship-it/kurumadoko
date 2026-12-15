@@ -132,6 +132,7 @@ textarea{min-height:64px;resize:vertical}
         <div id="dRemainBox"><div class="label">期限まで</div><div class="stat timer" id="dRemain">—</div></div>
       </div>
       <div class="hint" id="dGps"></div>
+      <div id="geoHelp" hidden style="border:1px solid var(--warn);border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:6px;font-size:13px"></div>
       <div id="itemMap" class="mapbox small" hidden aria-label="置いた場所の地図"></div>
     </div>
     <button class="btn primary" id="findBtn" style="min-height:64px;font-size:18px">ここへ案内</button>
@@ -225,17 +226,41 @@ const cat=it=>CATS[it.cat]||CATS.other;
 const dur=min=>min>=60?`${Math.floor(min/60)}<small>時間</small>${min%60}<small>分</small>`:`${min}<small>分</small>`;
 
 /* ---------- 位置 ---------- */
-function bestFix(ms=6000){
+// 最初の測位が届いてから数秒間だけ測り、最も精度の良い値を採用する。
+// 許可ダイアログで待たされている間は打ち切らない（全体の上限は30秒）。
+function bestFix(win=5000,cap=30000){
   return new Promise((res,rej)=>{
     if(!('geolocation' in navigator)) return rej(new Error('この端末は位置情報に対応していません'));
-    let best=null;
-    const id=navigator.geolocation.watchPosition(p=>{
+    let best=null, winT=null, finished=false, id=null;
+    const capT=setTimeout(()=>finish(),cap);
+    id=navigator.geolocation.watchPosition(p=>{
       if(!best||p.coords.accuracy<best.coords.accuracy) best=p;
-      if(best.coords.accuracy<=10) done();
-    },e=>{ if(!best){ navigator.geolocation.clearWatch(id); clearTimeout(timer); rej(e);} },{enableHighAccuracy:true,maximumAge:0,timeout:ms+4000});
-    const timer=setTimeout(done,ms);
-    function done(){ clearTimeout(timer); navigator.geolocation.clearWatch(id); best?res(best):rej(new Error('位置を取得できませんでした')); }
+      if(!winT) winT=setTimeout(()=>finish(),win);
+      if(best.coords.accuracy<=10) finish();
+    },e=>{ if(!best) finish(e); },{enableHighAccuracy:true,maximumAge:0,timeout:20000});
+    function finish(err){
+      if(finished) return; finished=true; clearTimeout(capT); clearTimeout(winT);
+      if(id!=null) navigator.geolocation.clearWatch(id);
+      best?res(best):rej(err||{code:3});
+    }
   });
+}
+const isIOS=/iP(hone|ad|od)/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+const inApp=/Line\/|FBAN|FBAV|Instagram/i.test(navigator.userAgent);
+// 位置が取れなかったときに、理由と直し方を画面に出す
+function geoHelp(code){
+  if(!window.isSecureContext) return ['このページは位置情報が使えない開き方になっています。','https://dkoba21-ship-it.github.io/kurumadoko/ をブラウザで開いてください。'];
+  if(inApp) return ['LINEなどのアプリの中のブラウザでは、位置情報が使えないことがあります。',isIOS?'右下か右上のメニューから「Safariで開く」を選んでください。':'右上のメニューから「ブラウザで開く」を選んでください。'];
+  if(code===1) return isIOS
+    ? ['位置情報の使用が許可されていません。次の2か所を確認してください。',
+       '① 「設定」→「プライバシーとセキュリティ」→「位置情報サービス」をオン →「Safari Webサイト」を「使用中のみ」にして、「正確な位置情報」もオン',
+       '② Safariのアドレスバー左の「ぁあ」(または「≡」)→「Webサイトの設定」→「位置情報」を「許可」']
+    : ['位置情報の使用が許可されていません。次の2か所を確認してください。',
+       '① スマホの「設定」→「位置情報」をオン',
+       '② Chromeのアドレスバー左のアイコン →「権限」または「サイトの設定」→「位置情報」を「許可」'];
+  if(code===2) return ['スマホの位置情報サービスがオフになっている可能性があります。',
+       isIOS?'「設定」→「プライバシーとセキュリティ」→「位置情報サービス」をオンにしてください。':'「設定」→「位置情報」をオンにしてください。'];
+  return ['測位に時間がかかって取れませんでした。地下や建物の奥では届かないことがあります。','屋外や窓の近くで「位置を取り直す」を押してください。'];
 }
 function geoErr(e){
   if(e&&e.code===1) return '位置情報が許可されていません。ブラウザの設定で許可してください';
@@ -263,7 +288,7 @@ async function record(catId,btn){
     btn.disabled=true; label.textContent='測位中…';
     try{ const f=await bestFix(); it.lat=f.coords.latitude; it.lng=f.coords.longitude; it.acc=Math.round(f.coords.accuracy);
          toast(`${c.name}を記録しました（誤差 約${it.acc}m）`); }
-    catch(e){ toast(`時刻だけ記録しました：${geoErr(e)}`); }
+    catch(e){ it.geoErr=(e&&e.code)||0; toast('位置が取れませんでした。画面の案内を確認してください'); }
     btn.disabled=false; label.textContent=old;
   } else toast(`${c.name}を記録しました。番号を入れてください`);
   S.items.unshift(it); save();
@@ -347,6 +372,10 @@ function renderItem(it){
   $('fMeterBox').hidden=!c.timer; $('fFeeBox').hidden=!c.timer; $('dRemainBox').hidden=!c.timer;
   for(const k of ['f1','f2','meter','fee','note']) $( k==='meter'?'fMeter':k==='fee'?'fFee':k==='note'?'fNote':k ).value=it[k]||'';
   const hasPos=it.lat!=null;
+  const gh=$('geoHelp'); gh.textContent='';
+  gh.hidden = hasPos || !c.gps || it.geoErr===undefined;
+  if(!gh.hidden){ const [head,...steps]=geoHelp(it.geoErr);
+    gh.append(el('strong',{textContent:head,style:'color:var(--warn)'}),...steps.map(t=>el('div',{textContent:t}))); }
   $('dGps').textContent = hasPos ? `位置を記録済み・誤差 約${it.acc}m` : (c.gps?'位置は未記録（「位置を取り直す」を試してください）':'');
   $('findBtn').hidden=!hasPos;
   $('reGps').textContent = hasPos ? '現在地で位置を取り直す' : '現在地の位置も記録する';
@@ -398,8 +427,8 @@ function shrink(file,max,q){
 $('reGps').onclick=async()=>{
   const it=current(); if(!it) return; const b=$('reGps'); b.disabled=true; b.textContent='測位中…';
   try{ const f=await bestFix(); Object.assign(it,{lat:f.coords.latitude,lng:f.coords.longitude,acc:Math.round(f.coords.accuracy)}); save(); toast('位置を記録しました'); }
-  catch(e){ toast(geoErr(e)); }
-  b.disabled=false; renderItem(it);
+  catch(e){ it.geoErr=(e&&e.code)||0; save(); toast(geoErr(e)); }
+  b.disabled=false; if(it.lat!=null) delete it.geoErr; renderItem(it);
 };
 $('findBtn').onclick=()=>{ const it=current(); if(it) location.hash='find-'+it.id; };
 document.querySelectorAll('[data-back]').forEach(b=>b.onclick=()=>{
